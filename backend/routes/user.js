@@ -63,16 +63,17 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    user.failedLoginAttempts = 0;
-    user.lastLoginAttempt = new Date();
-    user.isLoggedIn = true;
-
      if (user.isLoggedIn) {
       return res
         .status(401)
         .json({ message: "이미 다른 기기에서 로그인되어 있습니다." });
     }
-    
+
+    user.failedLoginAttempts = 0;
+    user.lastLoginAttempt = new Date();
+    user.isLoggedIn = true;
+
+
     try {
       const response = await axios.get("https://api.ipify.org?format=json");
       const ipAddress = response.data.ip;
