@@ -4,6 +4,7 @@ const bcrypt = require("bcrypt");
 const User = require("../models/User");
 const axios = require("axios");
 const jwt = require("jsonwebtoken");
+
 router.post("/signup", async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -33,14 +34,21 @@ router.post("/login", async (req, res) => {
     const { username, password } = req.body;
 
     const user = await User.findOne({ username }).select("+password");
+
     if (!user) {
-      return res.status(401).json({ message: "사용자를 찾을 수 없습니다." });
+      return res.status("401").json({ message: "사용자를 찾을 수 없습니다." });
     }
 
     if (!user.isActive) {
       return res
         .status(401)
         .json({ message: "비활성화된 계정입니다. 관리자에게 문의하세요." });
+    }
+
+    if (user.isLoggedIn) {
+      return res
+        .status(401)
+        .json({ message: "이미 다른 기기에서 로그인되어 있습니다." });
     }
 
     const isValidPassword = await bcrypt.compare(password, user.password);
@@ -63,24 +71,17 @@ router.post("/login", async (req, res) => {
       });
     }
 
-     if (user.isLoggedIn) {
-      return res
-        .status(401)
-        .json({ message: "이미 다른 기기에서 로그인되어 있습니다." });
-    }
-
     user.failedLoginAttempts = 0;
     user.lastLoginAttempt = new Date();
     user.isLoggedIn = true;
 
-
-    try {
-      const response = await axios.get("https://api.ipify.org?format=json");
-      const ipAddress = response.data.ip;
-      user.ipAddress = ipAddress;
-    } catch (ipError) {
-      console.error("IP 주소를 가져오는 중 오류 발생:", ipError.message);
-    }
+    // try {
+    //   const response = await axios.get("https://api.ipify.org?format=json");
+    //   const ipAddress = response.data.ip;
+    //   user.ipAddress = ipAddress;
+    // } catch (error) {
+    //   console.log("IP 주소를 가져오던 중 오류 발생: ", error.message);
+    // }
 
     await user.save();
 
@@ -94,7 +95,7 @@ router.post("/login", async (req, res) => {
 
     res.cookie("token", token, {
       httpOnly: true,
-      secure: false,
+      secure: "production",
       sameSite: "strict",
       maxAge: 24 * 60 * 60 * 1000,
     });
@@ -104,14 +105,12 @@ router.post("/login", async (req, res) => {
 
     res.json({ user: userWithoutPassword });
   } catch (error) {
-    console.error("서버 오류:", error.message);
+    console.log("서버 오류: ", error.message);
     res.status(500).json({ message: "서버 오류가 발생했습니다." });
   }
 });
 
 router.post("/logout", async (req, res) => {
-  console.log("요청 쿠키:", req.cookies); // 🔍 여기 추가
-
   try {
     const token = req.cookies.token;
 
@@ -133,7 +132,7 @@ router.post("/logout", async (req, res) => {
 
     res.clearCookie("token", {
       httpOnly: true,
-      secure: false,
+      secure: "production",
       sameSite: "strict",
     });
 
@@ -155,4 +154,24 @@ router.delete("/delete/:userId", async (req, res) => {
     res.status(500).json({ message: "서버 오류가 발생했습니다." });
   }
 });
+
+router.post("/verify-token", (req, res) => {
+  const token = req.cookies.token;
+
+  if (!token) {
+    return res
+      .status(400)
+      .json({ isValid: false, message: "토큰이 없습니다." });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    return res.status(200).json({ isValid: true, user: decoded });
+  } catch (error) {
+    return res
+      .status(401)
+      .json({ isValid: false, message: "유효하지 않은 토큰입니다." });
+  }
+});
+
 module.exports = router;
